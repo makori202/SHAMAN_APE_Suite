@@ -31,6 +31,6 @@ function(sa_finish NAME)
 endfunction()
 
 # Windows, VST3 only. Order = build order.
-foreach(plugin PsyLock PsyBass PsyMidi PsyGate PsyWide PsyClip PsyRiser PsyMorphFX PsyRamp)
+foreach(plugin PsyLock PsyBass PsyMidi PsyGate PsyWide PsyClip PsyRiser PsyMorphFX PsyRamp PsyEcho)
     add_subdirectory(${plugin})
 endforeach()
