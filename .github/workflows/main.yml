@@ -17,7 +17,7 @@ jobs:
       - name: Build all plugins
         shell: pwsh
         run: |
-          $targets = @("PsyLock","PsyBass","PsyMidi","PsyGate","PsyWide","PsyClip","PsyRiser","PsyMorphFX","PsyRamp","PsyEcho")
+          $targets = @("PsyLock","PsyBass","PsyMidi","PsyGate","PsyWide","PsyClip","PsyRiser","PsyMorphFX","PsyRamp","PsyEcho","PsyRoll")
           $failed = @()
           foreach ($t in $targets) {
             Write-Host "=== Building $t ==="
