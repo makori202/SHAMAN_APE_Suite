@@ -52,7 +52,6 @@ PsyMidiEditor::PsyMidiEditor(PsyMidiProcessor& p)
       kLen(p.apvts, "length", "Note Length"), kSwing(p.apvts, "swing", "Swing"), kHuman(p.apvts, "humanize", "Humanize"),
       cAccent(p.apvts, "accent", "Accent"), tHole(p.apvts, "kickHole", "KICK HOLE"), tOut(p.apvts, "out", "MIDI OUT") {
     setLookAndFeel(&look);
-    setSize(1180, 780);
     for (auto* c : std::initializer_list<juce::Component*> { &rStyle, &rBars, &rGrid, &rSynth, &rLive, &rRoot, &rScale, &roll, &ab, &bUndo, &bRedo, &bGen, &bSave, &drag, &tOut, &help, &pShape, &pOut })
         addAndMakeVisible(c);
     for (auto* c : std::initializer_list<juce::Component*> { &kOct, &kDensity, &kVar, &kLen, &kSwing, &kHuman, &cAccent, &tHole })
@@ -82,6 +81,7 @@ PsyMidiEditor::PsyMidiEditor(PsyMidiProcessor& p)
     hint(bSave, "SAVE .MID: saves the pattern as a MIDI file in Documents / SHAMAN APE / PsyMidi and opens that folder. From there you can drag it into Ableton.");
     showDefaultHint();
     addMouseListener(this, true);
+    setSize(1180, 780);          // LAST: resized() must run after every child exists, otherwise the panel cells get no size and the export buttons stay under the panel
     startTimerHz(8);
 }
 
