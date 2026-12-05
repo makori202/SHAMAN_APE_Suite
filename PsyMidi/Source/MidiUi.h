@@ -148,37 +148,6 @@ private:
     std::function<int()> getSlot; std::function<void(int)> setSlot;
 };
 
-//==============================================================================
-// Windows + Ableton Live: dragging a file out of a plugin window can fail or crash when Live's main window does not have the
-// focus (JUCE forum, "performExternalDragDropOfFiles crashes in Ableton after specific UI scenarios"). The reported workaround is
-// to give the focus to Live's main window right before the drag. Done through user32 at run time, so no windows.h is needed.
-namespace midi_ui {
-inline void focusHostMainWindow() {
-#if JUCE_WINDOWS
-    if (!juce::PluginHostType().isAbletonLive()) return;
-    using EnumProc = int (__stdcall*)(void*, intptr_t);
-    static juce::DynamicLibrary user32 { "user32.dll" }, kernel32 { "kernel32.dll" };
-    auto enumWindows = (int (__stdcall*)(EnumProc, intptr_t)) user32.getFunction("EnumWindows");
-    auto getTitle = (int (__stdcall*)(void*, wchar_t*, int)) user32.getFunction("GetWindowTextW");
-    auto isVisible = (int (__stdcall*)(void*)) user32.getFunction("IsWindowVisible");
-    auto getOwner = (void* (__stdcall*)(void*, unsigned)) user32.getFunction("GetWindow");
-    auto getPid = (unsigned long (__stdcall*)(void*, unsigned long*)) user32.getFunction("GetWindowThreadProcessId");
-    auto setFocus = (void* (__stdcall*)(void*)) user32.getFunction("SetFocus");
-    auto myPid = (unsigned long (__stdcall*)()) kernel32.getFunction("GetCurrentProcessId");
-    if (!enumWindows || !getTitle || !isVisible || !getOwner || !getPid || !setFocus || !myPid) return;
-    struct Ctx { void* found = nullptr; unsigned long pid = 0; decltype(getTitle) title; decltype(isVisible) vis; decltype(getOwner) owner; decltype(getPid) pidOf; } ctx;
-    ctx.pid = myPid(); ctx.title = getTitle; ctx.vis = isVisible; ctx.owner = getOwner; ctx.pidOf = getPid;
-    enumWindows([](void* hwnd, intptr_t lp) -> int {
-        auto* c = (Ctx*) lp; unsigned long pid = 0; c->pidOf(hwnd, &pid);
-        if (pid != c->pid || !c->vis(hwnd) || c->owner(hwnd, 4 /* GW_OWNER */) != nullptr) return 1;      // our process, visible, top level
-        wchar_t buf[256] = {}; c->title(hwnd, buf, 255);
-        if (juce::String(buf).containsIgnoreCase("Ableton Live")) { c->found = hwnd; return 0; }
-        return 1; }, (intptr_t) &ctx);
-    if (ctx.found != nullptr) setFocus(ctx.found);
-#endif
-}
-}
-
 class DragButton : public juce::Component {
 public:
     explicit DragButton(PsyMidiProcessor& p) : proc(p) { setMouseCursor(juce::MouseCursor::DraggingHandCursor); }
@@ -195,14 +164,13 @@ public:
     // It is never deleted behind the host's back (Ableton reads it after the drop).
     void mouseDown(const juce::MouseEvent&) override {
         busy = false; ready = false;
-        auto f = proc.persistentMidiFile();
+        auto f = proc.tempMidiFile();   // local temp folder: Documents may sit in OneDrive, which can stall Live's file read
         if (proc.writeMidi(f)) { dragPath = f.getFullPathName(); ready = true; }
     }
     void mouseDrag(const juce::MouseEvent& e) override {
         if (busy || !ready || e.getDistanceFromDragStart() < 4) return;
         busy = true;
         const juce::String path = dragPath;
-        midi_ui::focusHostMainWindow();
         juce::Component::SafePointer<DragButton> self(this);
         juce::DragAndDropContainer::performExternalDragDropOfFiles(juce::StringArray { path }, false, this, [self] { if (self != nullptr) self->busy = false; });
     }
