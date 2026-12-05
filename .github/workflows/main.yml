@@ -1,0 +1,43 @@
+name: Build SHAMAN APE Suite (Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build all plugins
+        shell: pwsh
+        run: |
+          $targets = @("PsyLock","PsyBass","PsyMidi","PsyGate","PsyWide","PsyClip","PsyRiser","PsyMorphFX","PsyRamp")
+          $failed = @()
+          foreach ($t in $targets) {
+            Write-Host "=== Building $t ==="
+            cmake --build build --config Release --target "${t}_VST3" -j 4
+            if ($LASTEXITCODE -ne 0) { $failed += $t }
+          }
+          if ($failed.Count -gt 0) { Write-Host "FAILED PLUGINS: $($failed -join ', ')"; exit 1 }
+
+      - name: Collect installable files
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem -Path build -Recurse -Directory -Filter "*.vst3" | ForEach-Object { Copy-Item $_.FullName -Destination dist -Recurse -Force }
+          Copy-Item installer/INSTALL_SHAMAN_APE.bat dist/
+          Get-ChildItem dist
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHAMAN-APE-Suite-Windows-VST3
+          path: dist
