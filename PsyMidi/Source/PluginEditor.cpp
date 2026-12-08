@@ -47,21 +47,27 @@ PsyMidiEditor::PsyMidiEditor(PsyMidiProcessor& p)
       rScale(p.apvts, "scale", "SCALE", 0, 0, [](int i) { return juce::String(scaleHints[i]); }, [this](const juce::String& t) { if (t.isEmpty()) showDefaultHint(); else help.setText(t); }),
       roll(p),
       ab([&p] { return p.activeSlot(); }, [&p](int s) { p.selectSlot(s); }),
-      drag(p),
+      lockBar(p), drag(p),
       kOct(p.apvts, "octave", "Octave"), kDensity(p.apvts, "density", "Density"), kVar(p.apvts, "variation", "Variation"),
       kLen(p.apvts, "length", "Note Length"), kSwing(p.apvts, "swing", "Swing"), kHuman(p.apvts, "humanize", "Humanize"),
+      kRange(p.apvts, "range", "Range"), kTension(p.apvts, "tension", "Tension"), kJumps(p.apvts, "jumps", "Octave Jumps"),
+      kRepeat(p.apvts, "repeat", "Repeat"), kSlide(p.apvts, "slide", "Slide"), kDyn(p.apvts, "dynamics", "Dynamics"), cFx(p.apvts, "fxType", "FX Type"),
       cAccent(p.apvts, "accent", "Accent"), tHole(p.apvts, "kickHole", "KICK HOLE"), tOut(p.apvts, "out", "MIDI OUT") {
     setLookAndFeel(&look);
-    for (auto* c : std::initializer_list<juce::Component*> { &rStyle, &rBars, &rGrid, &rSynth, &rLive, &rRoot, &rScale, &roll, &ab, &bUndo, &bRedo, &bGen, &bSave, &drag, &tOut, &help, &pShape, &pOut })
+    for (auto* c : std::initializer_list<juce::Component*> { &rStyle, &rBars, &rGrid, &rSynth, &rLive, &rRoot, &rScale, &pShape, &pNote, &pOut, &roll, &lockBar, &ab, &bUndo, &bRedo, &bGen, &bSave, &bCopy, &bFolder, &drag, &tOut, &help })   // panels first so the export buttons paint above them
         addAndMakeVisible(c);
     for (auto* c : std::initializer_list<juce::Component*> { &kOct, &kDensity, &kVar, &kLen, &kSwing, &kHuman, &cAccent, &tHole })
         pShape.addCell(*c, c == &cAccent ? 1.35f : (c == &tHole ? 1.15f : 1.0f));
+    for (auto* c : std::initializer_list<juce::Component*> { &kRange, &kTension, &kJumps, &kRepeat, &kSlide, &kDyn, &cFx })
+        pNote.addCell(*c, c == &cFx ? 1.3f : 1.0f);
     addChildComponent(about);
 
     bGen.onClick = [this] { proc.dice(); };
     bUndo.onClick = [this] { proc.undo(); };
     bRedo.onClick = [this] { proc.redo(); };
     bSave.onClick = [this] { saveMidi(); };
+    bCopy.onClick = [this] { copyPath(); };
+    bFolder.onClick = [this] { proc.midiFolder().createDirectory(); proc.midiFolder().revealToUser(); };
 
     hint(ab, "A / B: two complete settings. Make a pattern in A, press B, make another, then flip between them while you listen.");
     hint(bUndo, "UNDO: go back to the previous random pattern.");
@@ -79,9 +85,21 @@ PsyMidiEditor::PsyMidiEditor(PsyMidiProcessor& p)
     hint(tOut, "MIDI OUT: send the pattern to the next track while Ableton plays. Off = silent. Set the target track's MIDI From to this track and Monitor to In.");
     hint(drag, "DRAG MIDI: press and drag from here onto an Ableton MIDI track to drop the pattern as a clip. If your Ableton does not accept it, use SAVE .MID and drag the file from the folder.");
     hint(bSave, "SAVE .MID: saves the pattern as a MIDI file in Documents / SHAMAN APE / PsyMidi and opens that folder. From there you can drag it into Ableton.");
+    hint(lockBar, "BAR LOCK: click a bar to freeze it. Press GENERATE and only the unlocked bars change - keep the bars you like, re-roll the rest.");
+    hint(kRange, "RANGE: how far the line may wander from the root. Low = tight and hypnotic, high = up to two octaves of melody. On live instruments it always stays inside the real range of the instrument.");
+    hint(kTension, "TENSION: low = root, 5th and safe notes. High = more b2, tritone and colour notes (dark, nervous). Pick a Phrygian or Double Harmonic scale to hear it most.");
+    hint(kJumps, "OCTAVE JUMPS: 0 = never jumps an octave. High = frequent octave pops (Goa gallop on bass, big leaps on acid and lead).");
+    hint(kRepeat, "REPEAT: 0 = every bar is different. 100 = the motif repeats exactly (hypnotic, good for DJ loops). Around 50 repeats with small answers.");
+    hint(kSlide, "SLIDE: how many notes glide into the next one (outlined notes). Needs a mono synth with Glide / Portamento on. Also drives violin legato and sitar meend.");
+    hint(kDyn, "DYNAMICS: velocity spread. Low = even and machine-like, high = big accents and ghost notes.");
+    hint(cFx, "FX TYPE (FX / ZAP part only): Riser, Fall, Swell, Impact, Stab, Zap burst, Ping echo, Sweep, or Auto mix = a whole transition scene (impact, sparkles, riser).");
+    hint(bCopy, "COPY PATH: saves the .mid file and copies its full path, so you can paste it in Ableton's browser or Explorer address bar.");
+    hint(bFolder, "OPEN FOLDER: opens Documents / SHAMAN APE / PsyMidi where all saved patterns are.");
     showDefaultHint();
     addMouseListener(this, true);
-    setSize(1180, 780);          // LAST: resized() must run after every child exists, otherwise the panel cells get no size and the export buttons stay under the panel
+    setSize(1180, 920);
+    resized();                   // belt and braces: lay everything out once more now that all children exist
+    // (setSize LAST: resized() must run after every child exists, otherwise the panel cells get no size and the export buttons stay under the panel
     startTimerHz(8);
 }
 
@@ -95,6 +113,7 @@ void PsyMidiEditor::showDefaultHint() {
 void PsyMidiEditor::timerCallback() {
     bUndo.setEnabled(proc.canUndo()); bRedo.setEnabled(proc.canRedo());
     bUndo.setAlpha(proc.canUndo() ? 1.0f : 0.4f); bRedo.setAlpha(proc.canRedo() ? 1.0f : 0.4f);
+    lockBar.repaint();
     repaint(emblemRect.getRight(), 0, 520, 66);
 }
 
@@ -102,6 +121,11 @@ void PsyMidiEditor::saveMidi() {
     // No dialog (file dialogs inside plugin windows are unreliable): save into Documents/SHAMAN APE/PsyMidi and show it in Explorer.
     auto f = proc.persistentMidiFile();
     if (proc.writeMidi(f)) f.revealToUser();
+}
+
+void PsyMidiEditor::copyPath() {
+    auto f = proc.persistentMidiFile();
+    if (proc.writeMidi(f)) { juce::SystemClipboard::copyTextToClipboard(f.getFullPathName()); help.setText("Copied: " + f.getFullPathName()); }
 }
 
 void PsyMidiEditor::paint(juce::Graphics& g) {
@@ -112,7 +136,7 @@ void PsyMidiEditor::paint(juce::Graphics& g) {
     const double host = proc.hostBpm.load();
     g.setColour(ui::textDim());
     g.setFont(12.0f);
-    g.drawText(juce::String(si.name) + " tempo " + juce::String(si.bpmLo) + "-" + juce::String(si.bpmHi) + " BPM"
+    g.drawText(juce::String("build 12-08 | ") + juce::String(si.name) + " tempo " + juce::String(si.bpmLo) + "-" + juce::String(si.bpmHi) + " BPM"
                + (host > 20.0 ? "  |  host " + juce::String(host, 1) + " BPM" : juce::String()) + "  |  seed " + juce::String((int) gp.seed),
                juce::Rectangle<int>(230, 22, 340, 30), juce::Justification::centredLeft);
 }
@@ -132,18 +156,21 @@ void PsyMidiEditor::resized() {
     y += 56;
     rRoot.setBounds(m, y, W, 52); y += 56;
     rScale.setBounds(m, y, W, 52); y += 58;
-    roll.setBounds(m, y, W, 200); y += 208;
-    pShape.setBounds(m, y, 820, 150); pOut.setBounds(m + 830, y, W - 830, 150);
-    {   // export panel content laid out by hand
-        auto r = pOut.getLocalBounds().reduced(10, 6); r.removeFromTop(20);
-        drag.setBounds(pOut.getX() + r.getX(), pOut.getY() + r.getY(), r.getWidth(), 56);
-        bSave.setBounds(pOut.getX() + r.getX(), pOut.getY() + r.getY() + 64, r.getWidth() / 2 - 4, 34);
-        tOut.setBounds(pOut.getX() + r.getX() + r.getWidth() / 2 + 4, pOut.getY() + r.getY() + 64, r.getWidth() / 2 - 4, 34);
+    roll.setBounds(m, y, W, 190); y += 194;
+    lockBar.setBounds(m, y, W, 24); y += 30;
+    pShape.setBounds(m, y, W, 140); y += 146;
+    pNote.setBounds(m, y, W - 330, 140); pOut.setBounds(m + W - 320, y, 320, 140);
+    {   // export panel content laid out by hand: DRAG on top, then 2 x 2 buttons
+        auto r = pOut.getLocalBounds().reduced(10, 4); r.removeFromTop(20);
+        const int x0 = pOut.getX() + r.getX(), y0 = pOut.getY() + r.getY(), w = r.getWidth(), hw = w / 2 - 3;
+        drag.setBounds(x0, y0, w, 42);
+        bSave.setBounds(x0, y0 + 48, hw, 28);           bCopy.setBounds(x0 + hw + 6, y0 + 48, hw, 28);
+        bFolder.setBounds(x0, y0 + 80, hw, 28);         tOut.setBounds(x0 + hw + 6, y0 + 80, hw, 28);
     }
-    y += 158;
+    y += 148;
     help.setBounds(m, y, W, 48);
     // the export controls sit on top of the panel, keep them in front
-    drag.toFront(false); bSave.toFront(false); tOut.toFront(false);
+    drag.toFront(false); bSave.toFront(false); bCopy.toFront(false); bFolder.toFront(false); tOut.toFront(false);
 }
 
 void PsyMidiEditor::mouseUp(const juce::MouseEvent& e) {

@@ -4,7 +4,8 @@
 
 namespace {
 const char* kIds[] = { "style", "role", "root", "scale", "bars", "grid", "octave", "density", "variation", "swing", "humanize",
-                       "length", "accent", "kickHole", "seed", "out" };
+                       "length", "accent", "kickHole", "seed", "out",
+                       "range", "tension", "jumps", "repeat", "slide", "dynamics", "fxType" };
 const int kBars[] = { 1, 2, 4, 8, 16 };
 }
 
@@ -33,6 +34,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout PsyMidiProcessor::makeLayout
     l.add(std::make_unique<AudioParameterBool>(pid("kickHole"), "Kick Hole", true));
     l.add(std::make_unique<AudioParameterInt>(pid("seed"), "Seed", 1, 99999, 1));
     l.add(std::make_unique<AudioParameterBool>(pid("out"), "MIDI Out", true));
+    auto pctN = AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return String((int) std::lround(v * 100.0f)) + " %"; });
+    l.add(std::make_unique<AudioParameterFloat>(pid("range"), "Range", NormalisableRange<float>(0.0f, 1.0f), 0.5f, pctN));
+    l.add(std::make_unique<AudioParameterFloat>(pid("tension"), "Tension", NormalisableRange<float>(0.0f, 1.0f), 0.5f, pctN));
+    l.add(std::make_unique<AudioParameterFloat>(pid("jumps"), "Octave Jumps", NormalisableRange<float>(0.0f, 1.0f), 0.5f, pctN));
+    l.add(std::make_unique<AudioParameterFloat>(pid("repeat"), "Repeat", NormalisableRange<float>(0.0f, 1.0f), 0.5f, pctN));
+    l.add(std::make_unique<AudioParameterFloat>(pid("slide"), "Slide", NormalisableRange<float>(0.0f, 1.0f), 0.3f, pctN));
+    l.add(std::make_unique<AudioParameterFloat>(pid("dynamics"), "Dynamics", NormalisableRange<float>(0.0f, 1.0f), 0.5f, pctN));
+    StringArray fxs; for (int i = 0; i < pm::kNumFxTypes; ++i) fxs.add(pm::fxTypeName(i));
+    l.add(std::make_unique<AudioParameterChoice>(pid("fxType"), "FX Type", fxs, 0));
+    l.add(std::make_unique<AudioParameterInt>(pid("lockMask"), "Bar Lock", 0, 65535, 0));
     return l;
 }
 
@@ -57,6 +68,7 @@ pm::GenParams PsyMidiProcessor::currentParams() const {
     g.bars = kBars[std::max(0, std::min(4, (int) v("bars")))]; g.grid = (int) v("grid"); g.octave = (int) v("octave");
     g.density = v("density"); g.variation = v("variation"); g.swing = v("swing"); g.humanize = v("humanize"); g.length = v("length");
     g.accent = (int) v("accent"); g.kickHole = v("kickHole") > 0.5f; g.seed = (uint32_t) v("seed");
+    g.range = v("range"); g.tension = v("tension"); g.jumps = v("jumps"); g.repeat = v("repeat"); g.slide = v("slide"); g.dynamics = v("dynamics"); g.fxType = (int) v("fxType");
     return g;
 }
 
@@ -64,8 +76,11 @@ void PsyMidiProcessor::regenerate() {
     auto gp = currentParams();
     auto gen = std::make_shared<GenPattern>();
     gen->pat = pm::generate(gp); gen->role = gp.role; gen->style = gp.style;
+    const int mask = (int) apvts.getRawParameterValue("lockMask")->load();
     {
         const juce::SpinLock::ScopedLockType l(lock);
+        // locked bars keep what was playing, as long as it is the same part with the same length
+        if (mask != 0 && pattern && pattern->role == gp.role) gen->pat = pm::spliceLocked(gen->pat, pattern->pat, mask);
         graveyard.push_back(pattern);
         pattern = gen;
         if (graveyard.size() > 8) graveyard.erase(graveyard.begin());

@@ -148,6 +148,33 @@ private:
     std::function<int()> getSlot; std::function<void(int)> setSlot;
 };
 
+class LockBar : public juce::Component {
+public:
+    LockBar(PsyMidiProcessor& p) : proc(p) {}
+    void paint(juce::Graphics& g) override {
+        const int bars = proc.currentParams().bars, mask = getMask();
+        g.setColour(textDim()); g.setFont(juce::FontOptions(10.5f));
+        auto all = getLocalBounds().toFloat();
+        const float w = all.getWidth() / (float) bars;
+        for (int b = 0; b < bars; ++b) {
+            auto c = juce::Rectangle<float>(all.getX() + w * (float) b, all.getY(), w, all.getHeight()).reduced(2.0f, 2.0f);
+            const bool lk = (mask >> b) & 1;
+            if (lk) { g.setGradientFill(goldGradient(c)); g.fillRoundedRectangle(c, 4.0f); } else { g.setColour(abyss()); g.fillRoundedRectangle(c, 4.0f); g.setColour(line()); g.drawRoundedRectangle(c, 4.0f, 1.0f); }
+            g.setColour(lk ? bg() : textDim());
+            g.drawText(juce::String(lk ? "BAR " : "bar ") + juce::String(b + 1) + (lk ? "  LOCKED" : "  click to lock"), c.toNearestInt(), juce::Justification::centred);
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        const int bars = proc.currentParams().bars; const int b = juce::jlimit(0, bars - 1, e.x * bars / juce::jmax(1, getWidth()));
+        if (auto* prm = proc.apvts.getParameter("lockMask")) prm->setValueNotifyingHost(prm->convertTo0to1((float) (getMask() ^ (1 << b))));
+        repaint();
+    }
+    void mouseEnter(const juce::MouseEvent&) override { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+private:
+    int getMask() const { return (int) proc.apvts.getRawParameterValue("lockMask")->load(); }
+    PsyMidiProcessor& proc;
+};
+
 class DragButton : public juce::Component {
 public:
     explicit DragButton(PsyMidiProcessor& p) : proc(p) { setMouseCursor(juce::MouseCursor::DraggingHandCursor); }

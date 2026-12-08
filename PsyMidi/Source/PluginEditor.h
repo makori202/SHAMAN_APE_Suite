@@ -21,6 +21,7 @@ private:
     void hint(juce::Component& c, const juce::String& text) { hints[&c] = text; }
     void showDefaultHint();
     void saveMidi();
+    void copyPath();
 
     PsyMidiProcessor& proc;
     ui::PsyLook look;
@@ -31,13 +32,18 @@ private:
     ui::ChipRow rStyle, rBars, rGrid, rSynth, rLive, rRoot, rScale;
     ui::PianoRoll roll;
     ui::SlotSwitch ab;
-    juce::TextButton bUndo { "UNDO" }, bRedo { "REDO" }, bGen { "GENERATE" }, bSave { "SAVE .MID" };
+    juce::TextButton bUndo { "UNDO" }, bRedo { "REDO" }, bGen { "GENERATE" }, bSave { "SAVE .MID" }, bCopy { "COPY PATH" }, bFolder { "OPEN FOLDER" };
+    ui::LockBar lockBar;
     ui::DragButton drag;
 
     ui::Panel pShape { "PATTERN FEEL", "shape the part after you pick style, scale and part" };
     ui::KnobCell kOct, kDensity, kVar, kLen, kSwing, kHuman;
     ui::ComboCell cAccent;
     ui::ToggleCell tHole;
+
+    ui::Panel pNote { "NOTE CONTROL", "what notes are played: range, colour, jumps, repeats, glides" };
+    ui::KnobCell kRange, kTension, kJumps, kRepeat, kSlide, kDyn;
+    ui::ComboCell cFx;
 
     ui::Panel pOut { "EXPORT", "play live or take the file" };
     ui::ToggleCell tOut;
