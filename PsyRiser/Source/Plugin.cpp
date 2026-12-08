@@ -1,9 +1,9 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "SaEditor.h"
-#include "RiserCore.h"
+#include "RiserPresets.h"
 
 namespace {
-const double kQuarters[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
+const double* kQuarters = riser::kQuarters;
 const char* kTypeNames[riser::kNumTypes] = { "Noise Riser", "Pitch Riser", "Downlifter", "Impact", "Sub Drop", "Laser Zap", "Reverse Crash", "Snare Roll" };
 
 std::vector<pt::Def> makeDefs() {
@@ -25,30 +25,18 @@ std::vector<pt::Def> makeDefs() {
         pt::ch("rollMode", "Snare Roll Speed", { "Smooth", "Steps" }, 0),
         pt::fl("tail", "Reverb Tail", 0.0f, 1.0f, 0.3f, pt::Pct),
         pt::fl("level", "Level", 0.0f, 1.0f, 0.55f, pt::Pct),
+        pt::fl("movement", "Movement", 0.0f, 1.0f, 0.35f, pt::Pct),
+        pt::fl("air", "Air", 0.0f, 1.0f, 0.25f, pt::Pct),
+        pt::fl("tonal", "Tonal Climb", 0.0f, 1.0f, 0.3f, pt::Pct),
+        pt::ch("root", "Key (root note)", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 5),
+        pt::bo("keySnap", "Pitch ends on key", true),
+        pt::it("seed", "Seed", 1, 99999, 1),
     };
 }
 std::vector<pt::Preset> makePresets() {
-    using P = std::vector<std::pair<const char*, float>>;
-    return {
-        { "Init", {} },
-        { "Classic Noise Riser (8 bars)", P { { "gap", 2 }, { "type", 0 }, { "length", 5 }, { "lo", 300 }, { "hi", 14000 }, { "res", 0.35f }, { "drive", 0.2f } } },
-        { "Tension Riser (4 bars, resonant)", P { { "gap", 2 }, { "type", 0 }, { "length", 4 }, { "lo", 200 }, { "hi", 9000 }, { "res", 0.65f }, { "drive", 0.3f } } },
-        { "Psy Pitch Climb", P { { "type", 1 }, { "length", 4 }, { "lo", 110 }, { "hi", 2400 }, { "tone", 0.6f }, { "drive", 0.3f } } },
-        { "Goa Siren Rise", P { { "type", 1 }, { "length", 5 }, { "lo", 220 }, { "hi", 3520 }, { "tone", 0.4f }, { "tail", 0.4f } } },
-        { "Downlifter (2 bars)", P { { "type", 2 }, { "length", 3 }, { "lo", 150 }, { "hi", 10000 }, { "res", 0.3f } } },
-        { "Dark Whoosh Down", P { { "type", 2 }, { "length", 4 }, { "lo", 80 }, { "hi", 3000 }, { "res", 0.2f }, { "tail", 0.5f } } },
-        { "Big Impact", P { { "type", 3 }, { "length", 2 }, { "lo", 45 }, { "hi", 1200 }, { "tone", 0.7f }, { "tail", 0.5f }, { "drive", 0.3f } } },
-        { "Sub Boom", P { { "type", 3 }, { "length", 2 }, { "lo", 38 }, { "hi", 400 }, { "tone", 0.2f }, { "tail", 0.2f } } },
-        { "Sub Drop (1 bar)", P { { "type", 4 }, { "length", 2 }, { "lo", 30 }, { "hi", 180 }, { "drive", 0.3f } } },
-        { "Laser Zap", P { { "type", 5 }, { "length", 1 }, { "lo", 120 }, { "hi", 6000 }, { "res", 0.6f }, { "tail", 0.35f } } },
-        { "Reverse Crash (1 bar)", P { { "type", 6 }, { "length", 2 }, { "lo", 800 }, { "hi", 12000 }, { "tail", 0.4f } } },
-        { "Snare Roll Build (4 bars)", P { { "rollMode", 1 }, { "gap", 1 }, { "type", 7 }, { "length", 4 }, { "lo", 2000 }, { "hi", 9000 }, { "drive", 0.2f } } },
-        { "Quick Lift (1 bar)", P { { "type", 0 }, { "length", 2 }, { "lo", 300 }, { "hi", 11000 }, { "res", 0.3f }, { "drive", 0.15f } } },
-        { "Slow Dark Build (16 bars)", P { { "type", 0 }, { "length", 6 }, { "source", 2 }, { "lo", 60 }, { "hi", 3500 }, { "lowCut", 120 }, { "widthMove", 0.8f }, { "tail", 0.45f }, { "res", 0.3f } } },
-        { "Warm Siren (4 bars)", P { { "type", 1 }, { "length", 4 }, { "source", 1 }, { "lo", 200 }, { "hi", 3500 }, { "tone", 0.4f }, { "tail", 0.3f } } },
-        { "Down Rush (1 bar)", P { { "type", 2 }, { "length", 2 }, { "lo", 400 }, { "hi", 14000 }, { "res", 0.25f } } },
-        { "Build With Drop Gap (8 bars)", P { { "type", 0 }, { "length", 5 }, { "gap", 3 }, { "lo", 250 }, { "hi", 13000 }, { "res", 0.4f }, { "drive", 0.25f }, { "lowCut", 100 } } },
-    };
+    std::vector<pt::Preset> out;
+    for (auto& pd : riser::presetTable()) out.push_back({ pd.name, pd.v });
+    return out;
 }
 }
 
@@ -59,11 +47,7 @@ public:
     void prepareToPlay(double sr, int) override { engine.prepare(sr); }
 
     riser::Params makeParams(int type, double lengthSec, double bpm) const {
-        riser::Params p;
-        p.type = type; p.lengthSec = lengthSec; p.loHz = get("lo"); p.hiHz = std::max(get("hi"), p.loHz * 1.2f);
-        p.res = get("res"); p.tone = get("tone"); p.drive = get("drive"); p.width = get("width"); p.tail = get("tail"); { static const float gb[6] = { 0.0f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f }; p.gapBeats = gb[juce::jlimit(0, 5, geti("gap"))]; }
-        p.source = geti("source"); p.lowCutHz = get("lowCut"); p.widthMotion = get("widthMove"); p.rollSteps = geti("rollMode") == 1; p.level = get("level"); p.bpm = bpm;
-        return p;
+        return riser::paramsFrom([this](const char* id) { return get(id); }, type, lengthSec, bpm);
     }
     double nominalLength(double bpm) const { return kQuarters[juce::jlimit(0, 7, geti("length"))] * 60.0 / bpm; }
     double hostOrDefaultBpm() const { const double h = hostBpmAtomic.load(); return h > 20.0 ? h : 140.0; }
@@ -118,7 +102,17 @@ public:
     juce::String suggestedName() const {
         const double bpm = hostOrDefaultBpm();
         return "SHAMAN_APE_" + juce::String(kTypeNames[juce::jlimit(0, 7, geti("type"))]).replaceCharacter(' ', '_') + "_"
-             + juce::String(juce::String((int) std::lround(kQuarters[juce::jlimit(0, 7, geti("length"))] / 4.0 * 100.0) / 100.0)) + "bars_" + juce::String((int) std::lround(bpm)) + "bpm.wav";
+             + juce::String(juce::String((int) std::lround(kQuarters[juce::jlimit(0, 7, geti("length"))] / 4.0 * 100.0) / 100.0)) + "bars_" + juce::String((int) std::lround(bpm)) + "bpm_seed" + juce::String(geti("seed")) + ".wav";
+    }
+    juce::File exportFolder() const {
+        auto d = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("SHAMAN APE").getChildFile("PsyRiser");
+        if (! d.createDirectory().wasOk()) d = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ShamanApe_PsyRiser");
+        d.createDirectory(); return d;
+    }
+    bool saveToFolder() const { auto f = exportFolder().getChildFile(suggestedName()); if (!renderWav(f)) return false; f.revealToUser(); return true; }
+    void reroll() {   // a new random arrangement of the come-and-go sounds, and hear it right away
+        juce::Random r; if (auto* pr = apvts.getParameter("seed")) pr->setValueNotifyingHost(pr->convertTo0to1((float) (1 + r.nextInt(99999))));
+        audition.store(true);
     }
     juce::File tempWav() const {
         auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ShamanApe_PsyRiser"); dir.createDirectory();
@@ -137,9 +131,11 @@ private:
 class RiserView : public juce::Component {
 public:
     explicit RiserView(PsyRiserProcessor& p) : proc(p) {
-        for (auto* b : { &trig, &save }) { b->setLookAndFeel(nullptr); addAndMakeVisible(*b); }
-        trig.setButtonText("TRIGGER"); save.setButtonText("SAVE WAV");
+        for (auto* b : { &trig, &save, &folder, &reroll }) { b->setLookAndFeel(nullptr); addAndMakeVisible(*b); }
+        trig.setButtonText("TRIGGER"); save.setButtonText("SAVE AS..."); folder.setButtonText("SAVE TO FOLDER"); reroll.setButtonText("REROLL (new pops)");
         trig.onClick = [this] { proc.audition.store(true); };
+        folder.onClick = [this] { proc.saveToFolder(); };
+        reroll.onClick = [this] { proc.reroll(); };
         save.onClick = [this] {
             chooser = std::make_unique<juce::FileChooser>("Save riser as WAV", juce::File::getSpecialLocation(juce::File::userDesktopDirectory).getChildFile(proc.suggestedName()), "*.wav");
             chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -151,9 +147,11 @@ public:
     void resized() override {
         auto r = getLocalBounds().reduced(12);
         auto col = r.removeFromRight(300);
-        trig.setBounds(col.removeFromTop(48)); col.removeFromTop(8);
-        dragZone.setBounds(col.removeFromTop(64)); col.removeFromTop(8);
-        save.setBounds(col.removeFromTop(40));
+        trig.setBounds(col.removeFromTop(40)); col.removeFromTop(6);
+        dragZone.setBounds(col.removeFromTop(56)); col.removeFromTop(6);
+        { auto row = col.removeFromTop(34); folder.setBounds(row.removeFromLeft(row.getWidth() * 3 / 5 - 3)); row.removeFromLeft(6); save.setBounds(row); }
+        col.removeFromTop(6);
+        reroll.setBounds(col.removeFromTop(34));
     }
     void paint(juce::Graphics& g) override {
         auto r = getLocalBounds().toFloat();
@@ -201,12 +199,12 @@ private:
         void mouseUp(const juce::MouseEvent&) override { busy = false; }
     };
     PsyRiserProcessor& proc;
-    juce::TextButton trig, save; DragZone dragZone; std::unique_ptr<juce::FileChooser> chooser;
+    juce::TextButton trig, save, folder, reroll; DragZone dragZone; std::unique_ptr<juce::FileChooser> chooser;
 };
 
 juce::AudioProcessorEditor* PsyRiserProcessor::createEditor() {
     EditorSpec s;
-    s.product = "PsyRiser"; s.version = "v1.0.0"; s.width = 1100; s.rowHeight = 150; s.viewHeight = 230;
+    s.product = "PsyRiser"; s.version = "v1.1.0"; s.width = 1100; s.rowHeight = 150; s.viewHeight = 230;
     s.defaultHint = "PsyRiser makes risers, impacts and drops in time with your tempo. Play a MIDI note to trigger it, or drag a ready WAV into Ableton.";
     s.makeView = [](SaProcessor& pr, std::function<void(const juce::String&)>) -> juce::Component* { return new RiserView(static_cast<PsyRiserProcessor&>(pr)); };
     s.panels = {
@@ -230,6 +228,12 @@ juce::AudioProcessorEditor* PsyRiserProcessor::createEditor() {
             { "widthMove", "Width Motion", "WIDTH MOTION: the riser starts narrow (mono-ish) and opens to your Width by the end, so the drop feels wider by contrast." },
             { "tail", "Reverb Tail", "REVERB TAIL: space after the sound. Impacts love a long tail." },
             { "level", "Level", "LEVEL: output level. Leave headroom, risers are loud near the end." } } },
+        { "4  MOVEMENT", "sounds that come and go", 1, {
+            { "movement", "Movement", "MOVEMENT: how many small sounds pop in and out while the build runs (pings in your key, swooshes, stutter gates, short drop-outs). 0 = a clean riser. They get denser toward the drop. REROLL gives a different arrangement." },
+            { "air", "Air", "AIR: a bright airy layer that grows with the build. Adds sparkle on top without adding low end." },
+            { "tonal", "Tonal Climb", "TONAL CLIMB: a wide synth that climbs two octaves and lands exactly on your Key note, so the build is in tune with your bass line. Works on Noise Riser, Pitch Riser and Downlifter." },
+            { "root", "Key (root note)", "KEY: the root note of your track (the same as PsyMidi Root). The tonal climb and the pings use it." },
+            { "keySnap", "Pitch ends on key", "PITCH ENDS ON KEY: the Pitch Riser's top note is moved to the nearest root note of your key, so the riser ends in tune." } } },
     };
     return new SaEditor(*this, std::move(s));
 }
