@@ -1,9 +1,32 @@
 name: Build SHAMAN APE Suite (Windows)
 
+# Every push to main builds all 11 plugins and, when all of them built, replaces the "latest" release.
+# Permanent download link (always the newest build):
+#   https://github.com/makori202/SHAMAN_APE_Suite/releases/latest/download/SHAMAN-APE-Suite-Windows.zip
+# To build only some plugins (faster): Actions > Build SHAMAN APE Suite > Run workflow > type e.g.  PsyMidi,PsyRiser
+# Partial builds are only uploaded as an artifact, they never replace the release.
+
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - '**.md'
+      - '**.txt'
+      - '**/tests/**'
+      - 'tools/**'
   workflow_dispatch:
+    inputs:
+      plugins:
+        description: 'Plugins to build: all, or a comma list such as PsyMidi,PsyRiser'
+        required: false
+        default: 'all'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -14,10 +37,22 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -A x64
 
-      - name: Build all plugins
+      - name: Build plugins
+        id: build
         shell: pwsh
+        env:
+          PLUGINS: ${{ github.event.inputs.plugins }}
         run: |
-          $targets = @("PsyLock","PsyBass","PsyMidi","PsyGate","PsyWide","PsyClip","PsyRiser","PsyMorphFX","PsyRamp","PsyEcho","PsyRoll")
+          $all = @("PsyLock","PsyBass","PsyMidi","PsyGate","PsyWide","PsyClip","PsyRiser","PsyMorphFX","PsyRamp","PsyEcho","PsyRoll")
+          if ([string]::IsNullOrWhiteSpace($env:PLUGINS) -or $env:PLUGINS.Trim() -eq "all") { $targets = $all }
+          else {
+            $targets = @($env:PLUGINS.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            $unknown = @($targets | Where-Object { $all -notcontains $_ })
+            if ($unknown.Count -gt 0) { Write-Host "UNKNOWN PLUGIN NAME(S): $($unknown -join ', ')  (valid: $($all -join ', '))"; exit 1 }
+          }
+          $full = ($targets.Count -eq $all.Count)
+          "full=$($full.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Building: $($targets -join ', ')"
           $failed = @()
           foreach ($t in $targets) {
             Write-Host "=== Building $t ==="
@@ -35,9 +70,35 @@ jobs:
           Copy-Item installer/INSTALL_SHAMAN_APE.bat dist/
           Get-ChildItem dist
 
-      - name: Upload
+      - name: Upload build
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: SHAMAN-APE-Suite-Windows-VST3
           path: dist
+
+      - name: Zip for the release
+        if: success() && steps.build.outputs.full == 'true'
+        shell: pwsh
+        run: Compress-Archive -Path dist\* -DestinationPath SHAMAN-APE-Suite-Windows.zip -Force
+
+      - name: Publish release "latest"
+        if: success() && steps.build.outputs.full == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          $sha = "${{ github.sha }}"
+          $names = (Get-ChildItem dist -Directory -Filter "*.vst3" | ForEach-Object { $_.BaseName }) -join ", "
+          $notes = "Newest build of all plugins.`n`nCommit $($sha.Substring(0,7)): $($env:COMMIT_MSG)`n`nPlugins: $names`n`nInstall: extract the zip, right-click INSTALL_SHAMAN_APE.bat, Run as administrator, then Rescan in Ableton."
+          Set-Content -Path notes.txt -Value $notes -Encoding utf8
+          gh release view latest *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # the release already exists: swap the file and the notes (the link never disappears in between)
+            gh release upload latest SHAMAN-APE-Suite-Windows.zip --clobber
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            gh release edit latest --title "SHAMAN APE - newest build" --notes-file notes.txt --latest
+          } else {
+            gh release create latest SHAMAN-APE-Suite-Windows.zip --title "SHAMAN APE - newest build" --notes-file notes.txt --target $sha --latest
+          }
