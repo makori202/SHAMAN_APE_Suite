@@ -48,7 +48,7 @@ public:
         }
         for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem(proc.getProgramName(i), i + 1);
         presetBox.setSelectedId(proc.getCurrentProgram() + 1, juce::dontSendNotification);
-        presetBox.onChange = [this] { proc.setCurrentProgram(presetBox.getSelectedId() - 1); };
+        presetBox.onChange = [this] { proc.applyProgram(presetBox.getSelectedId() - 1); };
         hints[&presetBox] = "PRESETS: factory starting points. Pick one, then tweak.";
         hints[&ab] = "A / B: two complete settings. Build a sound in A, press B, change things, then flip between them.";
         addAndMakeVisible(presetBox); addAndMakeVisible(ab); addAndMakeVisible(help); addChildComponent(about);

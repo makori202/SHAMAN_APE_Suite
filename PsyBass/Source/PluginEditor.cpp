@@ -35,7 +35,7 @@ PsyBassEditor::PsyBassEditor(PsyBassProcessor& p)
 
     for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem(proc.getProgramName(i), i + 1);
     presetBox.setSelectedId(proc.getCurrentProgram() + 1, juce::dontSendNotification);
-    presetBox.onChange = [this] { proc.setCurrentProgram(presetBox.getSelectedId() - 1); };
+    presetBox.onChange = [this] { proc.applyProgram(presetBox.getSelectedId() - 1); };
     addAndMakeVisible(presetBox);
     bPlay.onStateChange = [this] { proc.audition(bPlay.isDown()); };
     addAndMakeVisible(bPlay);

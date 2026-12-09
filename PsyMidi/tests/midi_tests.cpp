@@ -181,6 +181,11 @@ int main() {
         for (auto& n : sp.notes) CHECK(n.tick + n.len <= sp.lengthTicks(), "spliced note leaves the loop"); }
       GenParams g; g.bars = 2; auto a = generate(g); g.bars = 4; auto b = generate(g); CHECK(spliceLocked(b, a, 3).notes.size() == b.notes.size(), "different lengths must not splice"); }
 
+    printf("T17 pattern text round trip (project state) and bad input\n");
+    { for (int ro = 0; ro < kNumRoles; ++ro) { GenParams g; g.role = ro; g.bars = 4; g.seed = (uint32_t) ro + 3; auto p = generate(g); Pattern q; CHECK(patternFromString(patternToString(p), q), "role %d does not parse", ro);
+        CHECK(q.bars == p.bars && q.notes.size() == p.notes.size(), "role %d size", ro); for (size_t i = 0; i < q.notes.size() && i < p.notes.size(); ++i) CHECK(q.notes[i].tick == p.notes[i].tick && q.notes[i].len == p.notes[i].len && q.notes[i].pitch == p.notes[i].pitch && q.notes[i].vel == p.notes[i].vel && q.notes[i].slide == p.notes[i].slide && q.notes[i].voice == p.notes[i].voice, "role %d note %zu", ro, i); }
+      Pattern z; for (const char* bad : { "", "x", "0", "99;1,2,3", "2;1,2,3,4,5", "2;0,120,300,100,0,0", "2;0,-5,60,100,0,0", "2;99999,120,60,100,0,0", "2;0,120,60,0,0,0" }) { CHECK(!patternFromString(bad, z), "accepted bad input '%s'", bad); } }
+
     printf("\n%s (%d failures)\n", fails ? "FAILED" : "ALL PASSED", fails);
     return fails ? 1 : 0;
 }

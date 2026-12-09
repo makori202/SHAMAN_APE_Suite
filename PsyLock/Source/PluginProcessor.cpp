@@ -223,6 +223,11 @@ const juce::String PsyLockProcessor::getProgramName(int index) {
 
 void PsyLockProcessor::setCurrentProgram(int index) {
     if (index < 0 || index >= getNumPrograms()) return;
+    if (index == currentPreset || juce::Time::getMillisecondCounter() - lastStateLoad < 4000u) return;   // the host re-sending the program must not reset the knobs
+    applyProgram(index);
+}
+void PsyLockProcessor::applyProgram(int index) {
+    if (index < 0 || index >= getNumPrograms()) return;
     currentPreset = index;
     for (auto* p : getParameters()) {
         if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(p)) {
@@ -365,14 +370,19 @@ void PsyLockProcessor::applyAlignResult(const psy::AlignResult& r) {
 //==============================================================================
 void PsyLockProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
+    state.setProperty("program", currentPreset, nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (xml) copyXmlToBinary(*xml, destData);
 }
 
 void PsyLockProcessor::setStateInformation(const void* data, int sizeInBytes) {
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
-    if (xml && xml->hasTagName(apvts.state.getType()))
-        apvts.replaceState(juce::ValueTree::fromXml(*xml));
+    lastStateLoad = juce::Time::getMillisecondCounter();
+    if (xml && xml->hasTagName(apvts.state.getType())) {
+        auto st = juce::ValueTree::fromXml(*xml);
+        if (st.hasProperty("program")) { currentPreset = juce::jlimit(0, getNumPrograms() - 1, (int) st.getProperty("program")); st.removeProperty("program", nullptr); }
+        apvts.replaceState(st);
+    }
 }
 
 juce::AudioProcessorEditor* PsyLockProcessor::createEditor() { return new PsyLockEditor(*this); }

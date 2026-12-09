@@ -24,7 +24,8 @@ public:
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return currentPreset; }
-    void setCurrentProgram(int index) override;
+    void setCurrentProgram(int index) override;     // host calls: ignored when they would wipe the restored settings
+    void applyProgram(int index);                   // the preset box in the editor
     const juce::String getProgramName(int index) override;
     void changeProgramName(int, const juce::String&) override {}
 
@@ -50,6 +51,7 @@ private:
     std::vector<pb::Roller::Ev> rollEv;
     bool wasRolling = false;
     int currentPreset = 0;
+    juce::uint32 lastStateLoad = 0;
     std::atomic<double> lastBpm { 0.0 };
     std::atomic<bool> lastPlaying { false };
     std::atomic<int> auditionReq { -1 };

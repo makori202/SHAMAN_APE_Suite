@@ -25,7 +25,8 @@ public:
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return currentPreset; }
-    void setCurrentProgram(int index) override;
+    void setCurrentProgram(int index) override;     // host calls: ignored when they would wipe the restored settings
+    void applyProgram(int index);                   // the preset box in the editor
     const juce::String getProgramName(int index) override;
     void changeProgramName(int, const juce::String&) override {}
 
@@ -53,6 +54,7 @@ private:
     juce::AudioParameterBool* bypassParam = nullptr;
 
     int currentPreset = 0;
+    juce::uint32 lastStateLoad = 0;
     juce::String alignStatus { "Play kick (sidechain) + bass together, then press AUTO ALIGN." };
     std::atomic<bool> aligning { false };
     std::unique_ptr<juce::Thread> alignThread;

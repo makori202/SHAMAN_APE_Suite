@@ -96,7 +96,11 @@ public:
     int getCurrentProgram() override { return program; }
     const juce::String getProgramName(int i) override { return i >= 0 && i < (int) presets.size() ? presets[(size_t) i].name : ""; }
     void changeProgramName(int, const juce::String&) override {}
-    void setCurrentProgram(int i) override {
+    // The HOST may call setCurrentProgram() right after it restored a project (or again with the number it already has).
+    // Applying a preset resets every knob, so such calls are ignored; only the preset box in the editor (applyProgram) really applies one.
+    bool hostProgramCallIgnored(int i) const { return i == program || juce::Time::getMillisecondCounter() - lastStateLoad < 4000u; }
+    void setCurrentProgram(int i) override { if (i < 0 || i >= (int) presets.size() || hostProgramCallIgnored(i)) return; applyProgram(i); }
+    void applyProgram(int i) {
         if (i < 0 || i >= (int) presets.size()) return;
         program = i;
         for (auto& d : defs) if (auto* p = apvts.getParameter(d.id)) p->setValueNotifyingHost(p->convertTo0to1(d.def));
@@ -121,6 +125,7 @@ public:
         if (auto xml = st.createXml()) copyXmlToBinary(*xml, dest);
     }
     void setStateInformation(const void* data, int size) override {
+        lastStateLoad = juce::Time::getMillisecondCounter();
         if (auto xml = getXmlFromBinary(data, size)) {
             auto st = juce::ValueTree::fromXml(*xml);
             if (!st.isValid()) return;
@@ -167,5 +172,6 @@ public:
 protected:
     std::vector<std::atomic<float>*> raw;
     int program = 0, slot = 0;
+    juce::uint32 lastStateLoad = 0;
     juce::ValueTree slotState[2];
 };

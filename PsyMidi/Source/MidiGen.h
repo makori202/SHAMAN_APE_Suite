@@ -706,6 +706,24 @@ inline Pattern generate(const GenParams& gp) {
 
 //==============================================================================
 // Standard MIDI File (format 0, 480 PPQ, 4/4). Drum patterns go to channel 10.
+// Text form of a pattern, stored in the plugin state so locked bars survive closing and reopening a project.
+inline std::string patternToString(const Pattern& p) {
+    std::string s = std::to_string(p.bars);
+    for (auto& n : p.notes) s += ";" + std::to_string(n.tick) + "," + std::to_string(n.len) + "," + std::to_string(n.pitch) + "," + std::to_string(n.vel) + "," + (n.slide ? "1" : "0") + "," + std::to_string(n.voice);
+    return s;
+}
+inline bool patternFromString(const std::string& s, Pattern& out) {
+    Pattern p; size_t i = 0; auto next = [&](char sep, long& v) { size_t j = s.find(sep, i); if (j == std::string::npos) j = s.size(); if (j == i) return false; char* e = nullptr; v = std::strtol(s.substr(i, j - i).c_str(), &e, 10); if (e == nullptr || *e != 0) return false; i = j + (j < s.size() ? 1 : 0); return true; };
+    long v = 0; if (!next(';', v) || v < 1 || v > 16) return false; p.bars = (int) v;
+    while (i < s.size()) {
+        Note n; long a[6]; for (int k = 0; k < 6; ++k) if (!next(k < 5 ? ',' : ';', a[k])) return false;
+        n.tick = (int) a[0]; n.len = (int) a[1]; n.pitch = (int) a[2]; n.vel = (int) a[3]; n.slide = a[4] != 0; n.voice = (int) a[5];
+        if (n.tick < 0 || n.len <= 0 || n.pitch < 0 || n.pitch > 127 || n.vel < 1 || n.vel > 127 || n.tick + n.len > p.lengthTicks()) return false;
+        p.notes.push_back(n);
+    }
+    out = p; return true;
+}
+
 // Bar lock: bars whose bit is set in `mask` keep their notes from `old` (notes belong to the bar they start in);
 // everything else comes from `fresh`. If the two patterns do not have the same length nothing is locked.
 inline Pattern spliceLocked(const Pattern& fresh, const Pattern& old, int mask) {

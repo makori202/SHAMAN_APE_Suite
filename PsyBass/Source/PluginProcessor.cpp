@@ -58,7 +58,7 @@ PsyBassProcessor::PsyBassProcessor()
           .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts(*this, nullptr, "PsyBassState", createLayout())
 {
-    setCurrentProgram(1);   // start on a real sound ("Full-On Rolling Saw") instead of the bare Init patch
+    applyProgram(1);   // start on a real sound ("Full-On Rolling Saw") instead of the bare Init patch
 }
 
 bool PsyBassProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -206,6 +206,11 @@ const juce::String PsyBassProcessor::getProgramName(int index) {
 }
 void PsyBassProcessor::setCurrentProgram(int index) {
     if (index < 0 || index >= getNumPrograms()) return;
+    if (index == currentPreset || juce::Time::getMillisecondCounter() - lastStateLoad < 4000u) return;   // the host re-sending the program must not reset the knobs
+    applyProgram(index);
+}
+void PsyBassProcessor::applyProgram(int index) {
+    if (index < 0 || index >= getNumPrograms()) return;
     currentPreset = index;
     for (auto* q : getParameters())
         if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(q))
@@ -216,12 +221,18 @@ void PsyBassProcessor::setCurrentProgram(int index) {
 
 void PsyBassProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
+    state.setProperty("program", currentPreset, nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (xml) copyXmlToBinary(*xml, destData);
 }
 void PsyBassProcessor::setStateInformation(const void* data, int sizeInBytes) {
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
-    if (xml && xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+    lastStateLoad = juce::Time::getMillisecondCounter();
+    if (xml && xml->hasTagName(apvts.state.getType())) {
+        auto st = juce::ValueTree::fromXml(*xml);
+        if (st.hasProperty("program")) { currentPreset = juce::jlimit(0, getNumPrograms() - 1, (int) st.getProperty("program")); st.removeProperty("program", nullptr); }
+        apvts.replaceState(st);
+    }
 }
 
 juce::AudioProcessorEditor* PsyBassProcessor::createEditor() { return new PsyBassEditor(*this); }

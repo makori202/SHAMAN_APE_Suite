@@ -208,6 +208,9 @@ juce::AudioProcessorEditor* PsyMidiProcessor::createEditor() { return new PsyMid
 void PsyMidiProcessor::getStateInformation(juce::MemoryBlock& dest) {
     auto st = apvts.copyState();
     st.setProperty("activeSlot", slot, nullptr);
+    if ((int) *apvts.getRawParameterValue("lockMask") != 0) {   // locked bars cannot be re-generated from the knobs, so the pattern itself is stored
+        if (auto pat = getPattern()) st.setProperty("lockedPattern", juce::String(pm::patternToString(pat->pat)), nullptr);
+    }
     if (slot == 1 && slotState[0].isValid()) st.setProperty("otherSlot", slotState[0].toXmlString(), nullptr);
     if (slot == 0 && slotState[1].isValid()) st.setProperty("otherSlot", slotState[1].toXmlString(), nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary(*xml, dest);
@@ -221,8 +224,16 @@ void PsyMidiProcessor::setStateInformation(const void* data, int size) {
         const auto other = st.getProperty("otherSlot", "").toString();
         if (other.isNotEmpty()) { auto o = juce::ValueTree::fromXml(other); if (o.isValid()) slotState[1 - slot] = o; }
         st.removeProperty("otherSlot", nullptr); st.removeProperty("activeSlot", nullptr);
+        const auto locked = st.getProperty("lockedPattern", "").toString(); st.removeProperty("lockedPattern", nullptr);
         apvts.replaceState(st);
         hist.assign(1, (int) *apvts.getRawParameterValue("seed")); histPos = 0;
+        if (locked.isNotEmpty()) {                       // put the saved pattern in place first, then the lock keeps its bars
+            pm::Pattern saved; const auto gp = currentParams();
+            if (pm::patternFromString(locked.toStdString(), saved) && saved.bars == gp.bars) {
+                auto keep = std::make_shared<GenPattern>(); keep->pat = saved; keep->role = gp.role; keep->style = gp.style;
+                const juce::SpinLock::ScopedLockType l(lock); graveyard.push_back(pattern); pattern = keep;
+            }
+        }
         regenerate();
     }
 }
